@@ -1,0 +1,53 @@
+name: pt02 full training
+
+on:
+  push:
+    paths:
+      - ".github/workflows/pt02-full.yml"
+      - "pt02/run.py"
+      - "pt01/artifacts/bpe.json"
+      - "requirements.txt"
+
+permissions:
+  contents: read
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Получить тесты курса
+        env:
+          COURSE_REPO: https://github.com/pmenshih/tgo-course
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse "$COURSE_REPO" "$RUNNER_TEMP/course"
+          git -C "$RUNNER_TEMP/course" sparse-checkout set tests
+          rm -rf tests && cp -r "$RUNNER_TEMP/course/tests" tests
+
+      - name: Установить зависимости
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r "$RUNNER_TEMP/course/requirements.txt"
+          pip install -r requirements.txt
+
+      - name: Полное обучение (2000 шагов)
+        run: python pt02/run.py
+
+      - name: Проверить результаты лабораторной
+        run: pytest -c "$RUNNER_TEMP/course/pytest.ini" --rootdir . --noconftest tests/test_pt02.py -v
+
+      - name: Сохранить артефакты полного обучения
+        uses: actions/upload-artifact@v4
+        with:
+          name: pt02-full-artifacts
+          path: pt02/artifacts/
+          if-no-files-found: error
+          retention-days: 30
