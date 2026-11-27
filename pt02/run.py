@@ -230,14 +230,29 @@ def sample_windows(data, batch, context, device):
     return x.to(device), y.to(device)
 
 
+def make_fixed_windows(data, count=20):
+    """Равномерно выбирает фиксированные окна; одни и те же на каждом замере."""
+    max_start = len(data) - CONTEXT - 1
+    starts = torch.linspace(0, max_start, steps=count).long().tolist()
+    return [
+        (data[start:start + CONTEXT], data[start + 1:start + CONTEXT + 1])
+        for start in starts
+    ]
+
+
 @torch.no_grad()
-def estimate_loss(model, data, device, batches=20, batch_size=16):
+def estimate_loss(model, data, device, batches=20, batch_size=16, fixed_windows=None):
     model.eval()
     losses = []
-    for _ in range(batches):
-        x, y = sample_windows(data, batch_size, CONTEXT, device)
-        logits = model(x)
-        losses.append(F.cross_entropy(logits.reshape(-1, logits.size(-1)), y.reshape(-1)).item())
+    if fixed_windows is not None:
+        for x, y in fixed_windows:
+            logits = model(x.unsqueeze(0).to(device))
+            losses.append(F.cross_entropy(logits.reshape(-1, logits.size(-1)), y.to(device)).item())
+    else:
+        for _ in range(batches):
+            x, y = sample_windows(data, batch_size, CONTEXT, device)
+            logits = model(x)
+            losses.append(F.cross_entropy(logits.reshape(-1, logits.size(-1)), y.reshape(-1)).item())
     model.train()
     return sum(losses) / len(losses)
 
@@ -340,6 +355,7 @@ def main():
     }
     started = time.time()
     curve = []
+    fixed_val_windows = make_fixed_windows(val_data, count=20)
     samples = {"prompt": "князь андрей", "temperature": 0.8, "samples": []}
     prompt_ids = encode_prompt(samples["prompt"], encoded, token_to_id)
 
@@ -348,7 +364,7 @@ def main():
         samples["samples"].append({"step": step, "text": samples["prompt"] + " " + decode(generated, id_to_token)})
 
     initial_train = estimate_loss(model, train_data, device, batches=20, batch_size=min(16, batch_size))
-    initial_val = estimate_loss(model, val_data, device, batches=20, batch_size=min(16, batch_size))
+    initial_val = estimate_loss(model, val_data, device, fixed_windows=fixed_val_windows)
     curve.append({"step": 0, "train_loss": round(initial_train, 4), "val_loss": round(initial_val, 4)})
     record_sample(0)
     model.train()
@@ -365,7 +381,7 @@ def main():
 
         if step % interval == 0 or step == steps:
             train_loss = sum(segment_losses) / len(segment_losses)
-            val_loss = estimate_loss(model, val_data, device, batches=20, batch_size=min(16, batch_size))
+            val_loss = estimate_loss(model, val_data, device, fixed_windows=fixed_val_windows)
             curve.append({"step": step, "train_loss": round(train_loss, 4), "val_loss": round(val_loss, 4)})
             segment_losses.clear()
             print(f"step {step:4d}/{steps}: train={train_loss:.4f}, val={val_loss:.4f}")
