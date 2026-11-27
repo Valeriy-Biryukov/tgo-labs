@@ -157,7 +157,7 @@ class TinyTransformer(nn.Module):
         self.position_embedding = nn.Embedding(CONTEXT, D_MODEL)
         self.blocks = nn.ModuleList([TransformerBlock() for _ in range(N_LAYERS)])
         self.ln_f = nn.LayerNorm(D_MODEL)
-        self.lm_head = nn.Linear(D_MODEL, vocab_size)
+        self.lm_head = nn.Linear(D_MODEL, vocab_size, bias=False)
 
     def forward(self, idx):
         batch, length = idx.shape
